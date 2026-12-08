@@ -106,11 +106,26 @@ def rebuild(n, fam, table, depth=0):
     return n.with_children(kids, '~' + (fam or 'base')), True
 
 
+MAX_COMBOS = 64  # VariantFixer.MaxCombos
+
+
+def options(n, table, depth=0):
+    """Port of VariantFixer.Options: the node first, then any mix of ingredient versions."""
+    if n is None or depth > 6: return [n]
+    if n.kind == 'I': return [n] + aliases_of(n, table)
+    if not n.children: return [n]
+    child_opts = [options(c, table, depth + 1) for c in n.children]
+    out = []
+    for combo in itertools.islice(itertools.product(*child_opts), MAX_COMBOS):
+        out.append(n if all(a is b for a, b in zip(combo, n.children)) else n.with_children(combo, '~v'))
+    return out
+
+
 def variants(n, table):
     if n.kind == 'I': return aliases_of(n, table)
     if n.children is None: return []
+    out = options(n, table)[1:]
     fams = set(); collect_families(n, fams, table)
-    out = []
     for f in sorted(fams):
         v, ch = rebuild(n, f, table)
         if ch: out.append(v)
@@ -225,9 +240,50 @@ def main_game(args):
         obj_cache[ck] = res
         return res
 
-    totals = dict(scenes=0, utensils=0, already_accepted=0, cases=0, rejected_before=0, accepted_after=0,
+    # Port of OC2DIYLevel RecipeHelper.GetOrderDefinitionNodeCustomRecipe.
+    # RecipeType: 1 Composite, 2 Cooked, 3 Mixed, 4 Ingredient (copy of base node), 5 Item (copy).
+    # Burger/pizza/platter/sandwich "optional" recipes are built elsewhere and are not modelled.
+    custom_cache = {}
+    CUSTOM_KIND = {1: ('X', 'CompositeOrderNode'), 2: ('C', 'CookedCompositeOrderNode'), 3: ('M', 'MixedCompositeOrderNode')}
+
+    def step_uid(so):
+        if so is None: return 0
+        d = so.read_typetree()
+        if 'm_uID' in d: return d['m_uID']
+        ref = L.container_of(d.get('bundleName')).get((d.get('assetPath') or '').lower()) if d.get('bundleName') else None
+        return ref.deref().read_typetree().get('m_uID', 0) if ref is not None else 0
+
+    def sub_node(o, local, depth):
+        if o is None: return None
+        d = o.read_typetree()
+        if 'recipeName' in d: return custom_node(o, local, depth)
+        return node_of({'bundle': d.get('bundleName'), 'asset': d.get('assetPath')})
+
+    def custom_node(o, local, depth=0):
+        ck = (o.assets_file.name, o.path_id)
+        if ck in custom_cache: return custom_cache[ck]
+        custom_cache[ck] = None  # recursion guard
+        res = None
+        try:
+            d = o.read_typetree(); t = d.get('type')
+            if 'recipeName' in d and t in (1, 2, 3, 4, 5) and depth < 6 and 'optional' not in class_name(o).lower():
+                comps = [sub_node(L.resolve(o.assets_file, r, local), local, depth + 1) for r in d.get('compositionSOs') or []]
+                if t in (4, 5):
+                    res = comps[0] if comps else None
+                elif comps and all(c is not None for c in comps):
+                    kind, cls = CUSTOM_KIND[t]
+                    step = step_uid(L.resolve(o.assets_file, d['cookingStepSO'], local)) if t == 2 else 0
+                    prog = d.get('cookingProgress', 0) if t == 2 else d.get('mixingProgress', 0) if t == 3 else 0
+                    res = Node(kind, cls, d.get('uID'), d.get('recipeName') or '', prog, step, tuple(comps))
+        except Exception:
+            res = None
+        custom_cache[ck] = res
+        return res
+
+    totals = dict(max_list=0, custom_built=0, scenes=0, utensils=0, already_accepted=0, cases=0, rejected_before=0, accepted_after=0,
                   still_rejected=0, over_widened=0, skipped_custom=0, unresolved=0, errors=0)
     report = []
+    skipped_kinds = {}
     for setdir in sorted(L.levels.iterdir()):
         if not setdir.is_dir(): continue
         local = L.local_cabs(setdir)
@@ -250,7 +306,14 @@ def main_game(args):
                     totals['utensils'] += 1
                     listed = []
                     for e in u['entries']:
-                        if e['custom']: totals['skipped_custom'] += 1; continue
+                        if e['custom']:
+                            n = custom_node(e['obj'], local) if e.get('obj') is not None else None
+                            if n is None:
+                                totals['skipped_custom'] += 1
+                                kind = class_name(e['obj']) if e.get('obj') is not None else '?'
+                                skipped_kinds[kind] = skipped_kinds.get(kind, 0) + 1
+                            else: totals['custom_built'] += 1; listed.append(n)
+                            continue
                         n = node_of(e)
                         if n is None: totals['unresolved'] += 1
                         else: listed.append(n)
@@ -260,7 +323,9 @@ def main_game(args):
                         lst = table.setdefault(key(n.name), [])
                         if all(x.uid != n.uid for x in lst): lst.append(n)
                     before = {sig(e) for e in listed}
-                    after = {sig(e) for e in widen(listed, table)}
+                    widened = widen(listed, table)
+                    after = {sig(e) for e in widened}
+                    totals['max_list'] = max(totals['max_list'], len(widened))
                     for e in listed:
                         for cv in crate_versions(e, crate_uids, crate_by_key):
                             s = sig(cv)
@@ -293,6 +358,7 @@ def main_game(args):
         print('##', r['set'], r['scene'])
         for p in r.get('problems', [r.get('error')]): print('  ', p)
     print('totals', json.dumps(totals))
+    print('custom recipes not modelled, by type:', json.dumps(skipped_kinds, ensure_ascii=False))
     ok = totals['scenes'] > 0 and totals['still_rejected'] == 0 and totals['over_widened'] == 0 and totals['errors'] == 0
     print('SIMULATION', 'PASSED' if ok else 'FAILED')
     return ok

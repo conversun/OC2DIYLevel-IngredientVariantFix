@@ -12,7 +12,7 @@ namespace OC2DIYLevelIngredientVariantFix
     {
         public const string GUID = "oc2.diylevel.ingredientvariantfix";
         public const string NAME = "OC2DIYLevel Ingredient Variant Fix";
-        public const string VERSION = "0.1.0";
+        public const string VERSION = "0.2.0";
         public const string DIYLevelGUID = "dev.gua.overcooked.diylevel";
 
         internal static ManualLogSource Log;

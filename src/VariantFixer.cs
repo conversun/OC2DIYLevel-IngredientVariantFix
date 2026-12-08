@@ -168,6 +168,11 @@ namespace OC2DIYLevelIngredientVariantFix
             }
             if (!(node is CompositeOrderNode)) return r;
 
+            // Every mix of versions (crates may hand out base egg + DLC11 milk + DLC13 strawberry), capped.
+            List<OrderDefinitionNode> combos = Options(node, 0);
+            for (int i = 1; i < combos.Count; i++) r.Add(combos[i]);
+
+            // Fallback when the cap cut combinations off: one rebuild per version family.
             var families = new HashSet<string>();
             CollectFamilies(node, families, 0);
             foreach (string f in families)
@@ -175,6 +180,54 @@ namespace OC2DIYLevelIngredientVariantFix
                 bool changed;
                 OrderDefinitionNode v = Rebuild(node, f, 0, out changed);
                 if (changed) r.Add(v);
+            }
+            return r;
+        }
+
+        internal const int MaxCombos = 64;
+
+        /// <summary>The node itself first, then same-food copies with any mix of ingredient versions.</summary>
+        private static List<OrderDefinitionNode> Options(OrderDefinitionNode node, int depth)
+        {
+            var r = new List<OrderDefinitionNode> { node };
+            if (node == null || depth > 6) return r;
+            var ing = node as IngredientOrderNode;
+            if (ing != null)
+            {
+                foreach (var a in AliasesOf(ing)) r.Add(a);
+                return r;
+            }
+            var comp = node as CompositeOrderNode;
+            if (comp == null || comp.m_composition == null || comp.m_composition.Length == 0) return r;
+
+            int n = comp.m_composition.Length;
+            var childOptions = new List<OrderDefinitionNode>[n];
+            for (int i = 0; i < n; i++) childOptions[i] = Options(comp.m_composition[i], depth + 1);
+
+            r.Clear();
+            var index = new int[n];
+            while (r.Count < MaxCombos)
+            {
+                bool changed = false;
+                var children = new OrderDefinitionNode[n];
+                for (int i = 0; i < n; i++)
+                {
+                    children[i] = childOptions[i][index[i]];
+                    changed |= index[i] != 0;
+                }
+                if (!changed) r.Add(node);
+                else
+                {
+                    var clone = Object.Instantiate(comp);
+                    clone.name = comp.name + "~v" + r.Count;
+                    clone.hideFlags = HideFlags.DontSave;
+                    clone.m_composition = children;
+                    Clones.Add(clone);
+                    r.Add(clone);
+                }
+                int k = n - 1;
+                while (k >= 0 && ++index[k] >= childOptions[k].Count) { index[k] = 0; k--; }
+                if (k < 0) break;
             }
             return r;
         }

@@ -78,9 +78,9 @@ def describe_node(o, depth=0):
 def so_info(obj):
     if obj is None: return None
     try: d = obj.read_typetree()
-    except Exception: return {'name': '?', 'asset': None, 'bundle': None, 'custom': False}
+    except Exception: return {'name': '?', 'asset': None, 'bundle': None, 'custom': False, 'obj': obj}
     return {'name': d.get('m_Name') or d.get('recipeName') or '?', 'asset': d.get('assetPath'),
-            'bundle': d.get('bundleName'), 'custom': 'recipeName' in d}
+            'bundle': d.get('bundleName'), 'custom': 'recipeName' in d, 'obj': obj}
 
 def local_cabs(setdir):
     local = {}
