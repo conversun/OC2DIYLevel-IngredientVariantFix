@@ -38,6 +38,19 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -GameDir "D:\Steam\steamapp
 
 输出：`bin/Release/OC2DIYLevel-IngredientVariantFix.dll`。
 
+## 测试
+
+```powershell
+# 名称规则单元测试（C# 与 Python 各跑一遍，无需游戏）
+powershell -ExecutionPolicy Bypass -File .\tests\run-tests.ps1
+# 再加上：构建插件，并对本机所有自制关卡离线模拟插件效果（需要 pip install UnityPy）
+powershell -ExecutionPolicy Bypass -File .\tests\run-tests.ps1 -GameDir "D:\Steam\steamapps\common\Overcooked! 2"
+```
+
+离线模拟（`tools/simulate.py`）对每件设置了允许列表的厨具，用本关食材箱的食材做出列表里的每样东西，检查插件前被拒收、插件后能放入，且没有放宽到无关食材。它是插件逻辑的 Python 移植，不运行游戏；自定义菜谱条目暂不模拟。
+
+在作者本机 377 个含厨具列表的关卡、4506 件厨具上：46 处原本拒收的情况全部变为可放入，0 处误放宽。
+
 ## 关卡扫描工具
 
 `tools/` 下的 Python 脚本可只读扫描本机所有自制关卡，列出厨具允许列表与食材箱版本不一致的位置（需要 `pip install UnityPy`）：

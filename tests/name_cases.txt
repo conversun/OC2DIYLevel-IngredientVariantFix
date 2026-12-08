@@ -1,0 +1,36 @@
+# name|expected key|expected family (empty = base game)
+# Checked by tests/NamingTests.cs (C#) and tools/simulate.py --names (Python port).
+Egg|egg|
+DLC13_Egg|egg|dlc13
+EggSO|egg|
+Flour|flour|
+DLC09_Flour|flour|dlc09
+Orange|orange|
+DLC04_Orange|orange|dlc04
+DLC03_Orange|orange|dlc03
+Strawberries|strawberry|
+DLC13_Strawberry|strawberry|dlc13
+DLC05_Strawberry|strawberry|dlc05
+Potato|potato|
+DLC07_Potato|potato|dlc07
+Cheese|cheese|
+DLC07_Cheese|cheese|dlc07
+Chicken|chicken|
+DLC08_Chicken|chicken|dlc08
+Onion|onion|
+DLC08_Onion|onion|dlc08
+Banana|banana|
+DLC05_Banana|banana|dlc05
+Milk|milk|
+DLC11_Milk|milk|dlc11
+dlc09_mixedflouregg|mixedflouregg|dlc09
+DLC13_mixedfloureggstrawberries|mixedfloureggstrawberry|dlc13
+# Different foods must keep different keys.
+NuggetChicken|nuggetchicken|
+BurritoChicken|burritochicken|
+BurritoMeat|burritomeat|
+Meat|meat|
+SushiFish|sushifish|
+UncookedFish|uncookedfish|
+Cheese_Raw|cheeseraw|
+Glass|glass|

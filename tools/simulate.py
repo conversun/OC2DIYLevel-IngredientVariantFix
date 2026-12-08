@@ -1,0 +1,309 @@
+"""Offline simulation of the plugin against the DIY levels installed in a game folder.
+
+For every utensil whose allowed list was set by the level author, it:
+  1. builds the "crate version" of each listed food, i.e. the same food made from the
+     ingredients this level's crates actually hand out;
+  2. checks whether the original list accepts it (before the plugin);
+  3. widens the list the way src/VariantFixer.cs does and checks again (after the plugin);
+  4. checks that no unrelated crate ingredient became accepted (no over-widening).
+
+This is a Python port of VariantFixer.Variants/Rebuild/Signature and VariantNaming.
+It reads level files read-only and does not run the game, so it cannot catch
+in-game matching or visual issues. Keep it in sync with the C# code.
+
+  python tools/simulate.py --names tests/name_cases.txt
+  python tools/simulate.py --game "D:/Steam/steamapps/common/Overcooked! 2" --out report.json [--only tutu]
+"""
+import argparse, itertools, json, pathlib, re, sys, traceback
+
+DLC = re.compile(r'^(dlc\d+)_', re.I)
+
+
+def family(name):
+    m = DLC.match(name or '')
+    return m.group(1).lower() if m else ''
+
+
+def key(name):
+    k = DLC.sub('', (name or '').strip(), count=1).lower().replace('_', '').replace(' ', '')
+    if k.endswith('so') and len(k) > 4: k = k[:-2]
+    if k.endswith('ies') and len(k) > 4: k = k[:-3] + 'y'
+    elif k.endswith('s') and not k.endswith('ss') and len(k) > 3: k = k[:-1]
+    return k
+
+
+def check_names(path):
+    total = failed = 0
+    for raw in pathlib.Path(path).read_text(encoding='utf-8').splitlines():
+        line = raw.strip()
+        if not line or line.startswith('#'): continue
+        name, want_key, want_family = line.split('|')
+        total += 1
+        if key(name) != want_key or family(name) != want_family:
+            failed += 1
+            print(f'FAIL {name}: key={key(name)} (want {want_key}) family={family(name)} (want {want_family})')
+    print(f'Python naming tests: {total - failed}/{total} passed')
+    return failed == 0 and total > 0
+
+
+# ---------- order-node model ----------
+
+class Node:
+    __slots__ = ('kind', 'cls', 'uid', 'name', 'progress', 'step', 'children')
+
+    def __init__(self, kind, cls, uid, name, progress=0, step=0, children=None):
+        self.kind, self.cls, self.uid, self.name = kind, cls, uid, name
+        self.progress, self.step, self.children = progress, step, children
+
+    def with_children(self, children, suffix=''):
+        return Node(self.kind, self.cls, self.uid, self.name + suffix, self.progress, self.step, tuple(children))
+
+
+def sig(n, depth=0):
+    """Port of VariantFixer.Signature."""
+    if n is None or depth > 6: return '-'
+    if n.kind == 'I': return f'I{n.uid}'
+    if n.kind == 'C': s = f'C{n.step}:{n.progress}'
+    elif n.kind == 'M': s = f'M{n.progress}'
+    else: s = f'{n.cls}{n.uid}'
+    if n.children is None: return s
+    return s + '(' + ','.join(sorted(sig(c, depth + 1) for c in n.children)) + ')'
+
+
+def leaves(n, depth=0):
+    if n is None or depth > 6: return []
+    if n.kind == 'I': return [n]
+    return [l for c in (n.children or ()) for l in leaves(c, depth + 1)]
+
+
+# ---------- port of VariantFixer variants ----------
+
+def aliases_of(n, table):
+    return [a for a in table.get(key(n.name), []) if a.uid != n.uid]
+
+
+def collect_families(n, out, table, depth=0):
+    if n is None or depth > 6: return
+    if n.kind == 'I':
+        out.update(family(a.name) for a in aliases_of(n, table))
+    elif n.children:
+        for c in n.children: collect_families(c, out, table, depth + 1)
+
+
+def rebuild(n, fam, table, depth=0):
+    if n is None or depth > 6: return n, False
+    if n.kind == 'I':
+        if family(n.name) == fam: return n, False
+        for a in aliases_of(n, table):
+            if family(a.name) == fam: return a, True
+        return n, False
+    if n.children is None: return n, False
+    kids, changed = [], False
+    for c in n.children:
+        k, ch = rebuild(c, fam, table, depth + 1)
+        kids.append(k); changed |= ch
+    if not changed: return n, False
+    return n.with_children(kids, '~' + (fam or 'base')), True
+
+
+def variants(n, table):
+    if n.kind == 'I': return aliases_of(n, table)
+    if n.children is None: return []
+    fams = set(); collect_families(n, fams, table)
+    out = []
+    for f in sorted(fams):
+        v, ch = rebuild(n, f, table)
+        if ch: out.append(v)
+    return out
+
+
+def widen(entries, table):
+    seen = {sig(e) for e in entries}
+    result = list(entries)
+    for e in entries:
+        for v in variants(e, table):
+            s = sig(v)
+            if s not in seen:
+                seen.add(s); result.append(v)
+    return result
+
+
+def substitute(n, mapping, depth=0):
+    if n is None or depth > 6: return n
+    if n.kind == 'I': return mapping.get(n.uid, n)
+    if n.children is None: return n
+    return n.with_children([substitute(c, mapping, depth + 1) for c in n.children])
+
+
+def crate_versions(entry, crate_uids, crate_by_key, limit=16):
+    """The same food made only from what this level's crates give out."""
+    missing = {l.uid: l for l in leaves(entry) if l.uid not in crate_uids}
+    if not missing: return []
+    choices = []
+    for uid, leaf in missing.items():
+        cands = crate_by_key.get(key(leaf.name), [])
+        if not cands: return []  # this food cannot be made here at all
+        choices.append([(uid, c) for c in cands])
+    return [substitute(entry, dict(combo)) for combo in itertools.islice(itertools.product(*choices), limit)]
+
+
+# ---------- reading the game's assets ----------
+
+def main_game(args):
+    sys.path.insert(0, str(pathlib.Path(__file__).parent))
+    import scanlib as L
+
+    L.init(pathlib.Path(args.game))
+    tree_cache, obj_cache = {}, {}
+
+    def class_name(o):
+        try: return o.read().m_Script.read().m_ClassName
+        except Exception: return ''
+
+    def tree(o, depth=0):
+        if o is None or depth > 8: return None
+        ck = (o.assets_file.name, o.path_id)
+        if ck in tree_cache: return tree_cache[ck]
+        d = o.read_typetree(); cls = class_name(o)
+        kind = 'I' if cls.endswith('IngredientOrderNode') else 'C' if cls == 'CookedCompositeOrderNode' \
+            else 'M' if cls == 'MixedCompositeOrderNode' else 'X'
+        children = None
+        if 'm_composition' in d:
+            children = tuple(tree(L.resolve(o.assets_file, r, {}), depth + 1) for r in d['m_composition'] or [])
+        step = 0
+        ref = d.get('m_cookingStep')
+        if isinstance(ref, dict) and ref.get('m_PathID'):
+            so = L.resolve(o.assets_file, ref, {})
+            if so is not None: step = so.read_typetree().get('m_uID', 0)
+        n = Node(kind, cls, d.get('m_uID'), d.get('m_Name') or '', d.get('m_progress') or 0, step, children)
+        tree_cache[ck] = n
+        return n
+
+    def find_refs(d, pred, acc):
+        if isinstance(d, dict):
+            for k, v in d.items():
+                if isinstance(v, dict) and 'm_PathID' in v:
+                    if v['m_PathID'] and pred(k): acc.append(v)
+                else: find_refs(v, pred, acc)
+        elif isinstance(d, list):
+            for v in d: find_refs(v, pred, acc)
+        return acc
+
+    def prefab_node(go, hop):
+        nxt = []
+        for c in go.read().m_Component:
+            co = c.component.deref()
+            if co.type.name != 'MonoBehaviour': continue
+            d = co.read_typetree()
+            for v in find_refs(d, lambda k: 'ordernode' in k.lower(), []):
+                n = L.resolve(co.assets_file, v, {})
+                if n is not None: return n
+            nxt += [(co.assets_file, v) for v in find_refs(d, lambda k: k == 'm_nextPrefab', [])]
+        if hop < 3:
+            for f, v in nxt:
+                n = L.resolve(f, v, {})
+                if n is not None and n.type.name == 'GameObject':
+                    r = prefab_node(n, hop + 1)
+                    if r is not None: return r
+        return None
+
+    def node_of(so):
+        ck = (so.get('bundle'), (so.get('asset') or '').lower())
+        if ck in obj_cache: return obj_cache[ck]
+        res = None
+        try:
+            if ck[0] and ck[1]:
+                ref = L.container_of(ck[0]).get(ck[1])
+                if ref is not None:
+                    o = ref.deref()
+                    if o.type.name == 'MonoBehaviour': res = tree(o)
+                    elif o.type.name == 'GameObject':
+                        n = prefab_node(o, 0)
+                        res = tree(n) if n is not None else None
+        except Exception:
+            res = None
+        obj_cache[ck] = res
+        return res
+
+    totals = dict(scenes=0, utensils=0, already_accepted=0, cases=0, rejected_before=0, accepted_after=0,
+                  still_rejected=0, over_widened=0, skipped_custom=0, unresolved=0, errors=0)
+    report = []
+    for setdir in sorted(L.levels.iterdir()):
+        if not setdir.is_dir(): continue
+        local = L.local_cabs(setdir)
+        for scene in sorted(setdir.iterdir()):
+            if not scene.is_file() or scene.suffix or scene.name.startswith(('info_', 'custom_recipes')): continue
+            if args.only and args.only.lower() not in (setdir.name + '/' + scene.name).lower(): continue
+            try:
+                utensils, spawners = L.read_scene(scene, local)
+                if not any(u['entries'] for u in utensils): continue
+                totals['scenes'] += 1
+                crates = [n for n in (node_of(s) for s in spawners) if n is not None and n.kind == 'I']
+                crate_uids = {c.uid for c in crates}
+                crate_by_key = {}
+                for c in crates:
+                    lst = crate_by_key.setdefault(key(c.name), [])
+                    if all(x.uid != c.uid for x in lst): lst.append(c)
+                rows = []
+                for u in utensils:
+                    if not u['entries']: continue
+                    totals['utensils'] += 1
+                    listed = []
+                    for e in u['entries']:
+                        if e['custom']: totals['skipped_custom'] += 1; continue
+                        n = node_of(e)
+                        if n is None: totals['unresolved'] += 1
+                        else: listed.append(n)
+                    # Alias table: approximates the IngredientOrderNodes loaded in game.
+                    table = {}
+                    for n in crates + [l for e in listed for l in leaves(e)]:
+                        lst = table.setdefault(key(n.name), [])
+                        if all(x.uid != n.uid for x in lst): lst.append(n)
+                    before = {sig(e) for e in listed}
+                    after = {sig(e) for e in widen(listed, table)}
+                    for e in listed:
+                        for cv in crate_versions(e, crate_uids, crate_by_key):
+                            s = sig(cv)
+                            if s in before:  # the author also listed the crates' version
+                                totals['already_accepted'] += 1; continue
+                            totals['cases'] += 1; totals['rejected_before'] += 1
+                            ok = s in after
+                            totals['accepted_after' if ok else 'still_rejected'] += 1
+                            if not ok:
+                                rows.append(f"{u['obj']}: crate version of {e.name} still rejected "
+                                            f"({', '.join(l.name for l in leaves(cv))})")
+                    listed_keys = {key(l.name) for e in listed for l in leaves(e)}
+                    for c in crates:
+                        if key(c.name) not in listed_keys and f'I{c.uid}' in after and f'I{c.uid}' not in before:
+                            totals['over_widened'] += 1
+                            rows.append(f"{u['obj']}: unrelated {c.name} became accepted")
+                if rows: report.append({'set': setdir.name, 'scene': scene.name, 'problems': rows})
+            except Exception as ex:
+                totals['errors'] += 1
+                report.append({'set': setdir.name, 'scene': scene.name,
+                               'error': ''.join(traceback.format_exception_only(ex))[:300]})
+            finally:
+                L.drop_scene()
+        L.drop_local(local)
+
+    if args.out:
+        pathlib.Path(args.out).write_text(json.dumps({'totals': totals, 'report': report},
+                                                     ensure_ascii=False, indent=1), encoding='utf-8')
+    for r in report:
+        print('##', r['set'], r['scene'])
+        for p in r.get('problems', [r.get('error')]): print('  ', p)
+    print('totals', json.dumps(totals))
+    ok = totals['scenes'] > 0 and totals['still_rejected'] == 0 and totals['over_widened'] == 0 and totals['errors'] == 0
+    print('SIMULATION', 'PASSED' if ok else 'FAILED')
+    return ok
+
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--names'); ap.add_argument('--game'); ap.add_argument('--out'); ap.add_argument('--only', default='')
+    a = ap.parse_args()
+    good = True
+    if a.names: good &= check_names(a.names)
+    if a.game: good &= main_game(a)
+    if not (a.names or a.game): ap.error('pass --names and/or --game')
+    sys.exit(0 if good else 1)

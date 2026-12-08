@@ -22,7 +22,6 @@ namespace OC2DIYLevelIngredientVariantFix
             typeof(OrderToPrefabLookup).GetField("m_lookupArray", BindingFlags.Instance | BindingFlags.NonPublic);
         private static readonly FieldInfo CachedField =
             typeof(OrderToPrefabLookup).GetField("m_cachedAssembledOrderNodes", BindingFlags.Instance | BindingFlags.NonPublic);
-        private static readonly Regex DlcPrefix = new Regex(@"^(dlc\d+)_", RegexOptions.IgnoreCase);
 
         private static FieldInfo _inCustomLevel;
         private static bool _lookedUpDiy;
@@ -227,20 +226,9 @@ namespace OC2DIYLevelIngredientVariantFix
 
         // ---------- naming ----------
 
-        private static string Family(string name)
-        {
-            Match m = DlcPrefix.Match(name ?? "");
-            return m.Success ? m.Groups[1].Value.ToLowerInvariant() : "";
-        }
+        private static string Family(string name) { return VariantNaming.Family(name); }
 
-        internal static string Key(string name)
-        {
-            string k = DlcPrefix.Replace((name ?? "").Trim(), "").ToLowerInvariant().Replace("_", "").Replace(" ", "");
-            if (k.EndsWith("so") && k.Length > 4) k = k.Substring(0, k.Length - 2);
-            if (k.EndsWith("ies") && k.Length > 4) k = k.Substring(0, k.Length - 3) + "y";
-            else if (k.EndsWith("s") && !k.EndsWith("ss") && k.Length > 3) k = k.Substring(0, k.Length - 1);
-            return k;
-        }
+        private static string Key(string name) { return VariantNaming.Key(name); }
 
         private static string Signature(OrderDefinitionNode node)
         {
