@@ -280,9 +280,33 @@ def main_game(args):
         custom_cache[ck] = res
         return res
 
+    step_cache = {}
+
+    def utensil_step(so):
+        """uID of the cooking step of a utensil prefab (CookingHandler.m_cookingType), or None."""
+        if not so or not so.get('bundle'): return None
+        ck = (so['bundle'], (so.get('asset') or '').lower())
+        if ck in step_cache: return step_cache[ck]
+        res = None
+        try:
+            ref = L.container_of(ck[0]).get(ck[1])
+            if ref is not None and ref.deref().type.name == 'GameObject':
+                for c in ref.deref().read().m_Component:
+                    co = c.component.deref()
+                    if co.type.name != 'MonoBehaviour': continue
+                    d = co.read_typetree()
+                    if isinstance(d.get('m_cookingType'), dict) and d['m_cookingType'].get('m_PathID'):
+                        s = L.resolve(co.assets_file, d['m_cookingType'], {})
+                        if s is not None: res = s.read_typetree().get('m_uID'); break
+        except Exception:
+            res = None
+        step_cache[ck] = res
+        return res
+
     totals = dict(max_list=0, custom_built=0, scenes=0, utensils=0, already_accepted=0, cases=0, rejected_before=0, accepted_after=0,
-                  still_rejected=0, over_widened=0, skipped_custom=0, unresolved=0, errors=0)
+                  still_rejected=0, over_widened=0, skipped_custom=0, unresolved=0, errors=0, missing_input=0, unknown_step=0)
     report = []
+    missing = []
     skipped_kinds = {}
     for setdir in sorted(L.levels.iterdir()):
         if not setdir.is_dir(): continue
@@ -337,6 +361,26 @@ def main_game(args):
                             if not ok:
                                 rows.append(f"{u['obj']}: crate version of {e.name} still rejected "
                                             f"({', '.join(l.name for l in leaves(cv))})")
+                    # Missing input: the list names a cooked product (so plated food can go back in)
+                    # but not what you put in raw to make it, e.g. Pancake_Plain without MixedFlourEgg.
+                    # The plugin cannot fix this; it only adds versions of foods already listed.
+                    steps = {e.step for e in listed if e.kind == 'C'}
+                    own = utensil_step(u.get('type'))
+                    for e in listed:
+                        if e.kind != 'C' or not e.children: continue
+                        # Only products this utensil cooks itself; boiled rice listed in a frying pan
+                        # comes from a pot, so raw rice is not expected there.
+                        if own is None: totals['unknown_step'] += 1; continue
+                        if e.step != own: continue
+                        for x in e.children:
+                            if x is None or sig(x) in after: continue
+                            # Mixer bowls take raw ingredients one by one and mix them in place.
+                            if x.kind == 'M' and all(f'I{l.uid}' in after for l in leaves(x)): continue
+                            if not all(key(l.name) in crate_by_key for l in leaves(x)): continue  # not makeable here
+                            totals['missing_input'] += 1
+                            missing.append(f"{scene.name} / {u['obj']}: lists {e.name} but not its input "
+                                           f"{x.name} ({', '.join(l.name for l in leaves(x))})"
+                                           + (' [mixed cooking steps in list]' if len(steps) > 1 else ''))
                     listed_keys = {key(l.name) for e in listed for l in leaves(e)}
                     for c in crates:
                         if key(c.name) not in listed_keys and f'I{c.uid}' in after and f'I{c.uid}' not in before:
@@ -352,11 +396,14 @@ def main_game(args):
         L.drop_local(local)
 
     if args.out:
-        pathlib.Path(args.out).write_text(json.dumps({'totals': totals, 'report': report},
+        pathlib.Path(args.out).write_text(json.dumps({'totals': totals, 'report': report, 'missing_input': missing},
                                                      ensure_ascii=False, indent=1), encoding='utf-8')
     for r in report:
         print('##', r['set'], r['scene'])
         for p in r.get('problems', [r.get('error')]): print('  ', p)
+    if missing:
+        print('-- utensil lists missing a raw input (map issue, plugin cannot fix) --')
+        for m in missing: print('  ', m)
     print('totals', json.dumps(totals))
     print('custom recipes not modelled, by type:', json.dumps(skipped_kinds, ensure_ascii=False))
     ok = totals['scenes'] > 0 and totals['still_rejected'] == 0 and totals['over_widened'] == 0 and totals['errors'] == 0

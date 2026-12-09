@@ -111,7 +111,8 @@ def read_scene(scene, local):
                     s = so_info(resolve(f, r, local))
                     if s is None: unresolved += 1
                     else: entries.append(s)
-                utensils.append({'obj': go.read().m_Name if go else '?', 'entries': entries, 'unresolved': unresolved})
+                utensils.append({'obj': go.read().m_Name if go else '?', 'entries': entries, 'unresolved': unresolved,
+                                 'type': so_info(resolve(f, d['pseudoPrefabSO'], local))})
     return utensils, spawners
 
 def drop_scene():
