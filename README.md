@@ -12,7 +12,7 @@
 
 ## 插件做了什么
 
-仅在自制关卡中生效。第一次往某件厨具放东西前，对它允许列表里的每一项，再加入**同名的其它版本**；对搅拌好、煮好的组合食材，按成分逐项换成同一版本后加入。
+第一次往某件厨具放东西前，把它允许列表里每一项的**同名其它版本**也加进去。搅拌好、煮好的组合食材按成分替换版本，各成分可以来自不同版本（如原版鸡蛋 + DLC 牛奶）。
 
 - 不改地图文件，地图更新后依然有效。
 - 不放宽作者的限制：列表里没有的食材，仍然放不进去。
@@ -21,7 +21,7 @@
 
 ## 安装
 
-- **OC2 MOD Manager**：添加本仓库的 [`oc2modmanager.toml`](oc2modmanager.toml) 作为自定义 MOD 源，然后像其它 MOD 一样安装。
+- **OC2 MOD Manager**：已收录进[官方 MOD 源](https://github.com/CH3NGYZ/Overcooked-2-MOD-Manager-Repos)，在“DIYLevel 修复”分组里找到“自制图食材版本修复”安装即可。
 - **手动**：从 [Releases](../../releases) 下载 `OC2DIYLevel-IngredientVariantFix.dll`，放进 `BepInEx/plugins/`。
 
 前置：BepInEx 5、OC2DIYLevel 0.11.x。联机时请所有玩家都安装，否则双方对“能否放入”的判断可能不一致。
@@ -47,13 +47,13 @@ powershell -ExecutionPolicy Bypass -File .\tests\run-tests.ps1
 powershell -ExecutionPolicy Bypass -File .\tests\run-tests.ps1 -GameDir "D:\Steam\steamapps\common\Overcooked! 2"
 ```
 
-离线模拟（`tools/simulate.py`）对每件设置了允许列表的厨具，用本关食材箱的食材做出列表里的每样东西，检查插件前被拒收、插件后能放入，且没有放宽到无关食材。它是插件逻辑的 Python 移植，不运行游戏；自定义菜谱按 DIYLevel 的构建方式一并模拟，汉堡、披萨、拼盘、三明治类可选配料菜谱暂不模拟。
+离线模拟（`tools/simulate.py`）是插件逻辑的 Python 移植，只读关卡文件、不运行游戏。对每件设置了允许列表的厨具，它用本关食材箱的食材做出列表里的每样东西，检查插件前被拒收的现在能放入，且没有放宽到无关食材。自定义菜谱一并模拟，汉堡、披萨、拼盘、三明治类可选配料菜谱除外。
 
 在作者本机 377 个含厨具列表的关卡、4506 件厨具上（含 7540 个自定义菜谱条目）：78 处原本拒收的情况全部变为可放入，0 处误放宽。
 
 ## 关卡扫描工具
 
-`tools/` 下的 Python 脚本可只读扫描本机所有自制关卡，列出厨具允许列表与食材箱版本不一致的位置（需要 `pip install UnityPy`）：
+只读扫描本机所有自制关卡，列出厨具允许列表与食材箱版本不一致的位置（需要 `pip install UnityPy`）：
 
 ```powershell
 python tools/scan2.py "D:\Steam\steamapps\common\Overcooked! 2" report.json
@@ -61,7 +61,9 @@ python tools/scan2.py "D:\Steam\steamapps\common\Overcooked! 2" report.json
 
 ## English
 
-A BepInEx 5 plugin for Overcooked! 2 DIY levels. Many ingredients exist as both a base-game and a DLC asset with different uIDs. When a level author restricts a pan/pot/mixer to one variant while the level's crates hand out the other, that utensil rejects the food. In DIY levels only, this plugin adds the same-named variants of every entry already on a utensil's allowed list (composite batters/cooked items are rebuilt per variant family). It never accepts food that isn't on the list in some variant.
+A BepInEx 5 plugin for Overcooked! 2 DIY levels. Many ingredients exist as both a base-game and a DLC asset with different uIDs. When a level author restricts a pan/pot/mixer to one variant while the level's crates hand out the other, that utensil rejects the food. In DIY levels only, this plugin adds the same-named variants of every entry already on a utensil's allowed list (composite batters/cooked items also accept ingredients from mixed versions). It never accepts food that isn't on the list in some variant.
+
+Install it from OC2 MOD Manager (listed in the official repositories as "DIYLevel Ingredient Variant Fix") or drop the DLL from [Releases](../../releases) into `BepInEx/plugins/`.
 
 ## License
 
