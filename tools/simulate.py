@@ -4,10 +4,10 @@ For every utensil whose allowed list was set by the level author, it:
   1. builds the "crate version" of each listed food, i.e. the same food made from the
      ingredients this level's crates actually hand out;
   2. checks whether the original list accepts it (before the plugin);
-  3. widens the list the way src/VariantFixer.cs does and checks again (after the plugin);
+   3. compares v0.4 list expansion against v0.5 on-demand ingredient checks;
   4. checks that no unrelated crate ingredient became accepted (no over-widening).
 
-This is a Python port of VariantFixer.Variants/Rebuild/Signature and VariantNaming.
+The legacy generator is retained as a regression baseline, not used by the plugin.
 It reads level files read-only and does not run the game, so it cannot catch
 in-game matching or visual issues. Keep it in sync with the C# code.
 
@@ -42,6 +42,13 @@ def check_names(path):
         if key(name) != want_key or family(name) != want_family:
             failed += 1
             print(f'FAIL {name}: key={key(name)} (want {want_key}) family={family(name)} (want {want_family})')
+    for line in pathlib.Path(path).with_name('aliases.txt').read_text(encoding='utf-8').splitlines():
+        if not line or line.startswith('#'): continue
+        a, b, expected = line.split('|')
+        total += 1
+        if any(equivalent(x, y) != (expected == '1') for x, y in ((a,b),(b,a))):
+            failed += 1
+            print('FAIL alias:', line)
     print(f'Python naming tests: {total - failed}/{total} passed')
     return failed == 0 and total > 0
 
@@ -76,7 +83,26 @@ def leaves(n, depth=0):
     return [l for c in (n.children or ()) for l in leaves(c, depth + 1)]
 
 
-# ---------- port of VariantFixer variants ----------
+# ---------- v0.5: only the DLC prefix may differ ----------
+
+def equivalent(a, b):
+    left = re.sub(r'^dlc[0-9]+_', '', (a or '').lower(), count=1)
+    right = re.sub(r'^dlc[0-9]+_', '', (b or '').lower(), count=1)
+    return bool(left) and left == right and family(a) != family(b)
+
+
+def accepts(a, b):
+    # crate_versions substitutes leaves without reordering the original tree.
+    if a is None or b is None: return a is b
+    if a.kind != b.kind: return False
+    if a.kind == 'I': return a.uid == b.uid or equivalent(a.name, b.name)
+    if (a.cls, a.step, a.progress) != (b.cls, b.step, b.progress): return False
+    if a.kind == 'X' and a.uid != b.uid: return False
+    ac, bc = a.children or (), b.children or ()
+    return len(ac) == len(bc) and all(accepts(x, y) for x, y in zip(ac, bc))
+
+
+# ---------- v0.4 baseline ----------
 
 def aliases_of(n, table):
     return [a for a in table.get(key(n.name), []) if a.uid != n.uid]
@@ -306,6 +332,7 @@ def main_game(args):
     totals = dict(max_list=0, custom_built=0, scenes=0, utensils=0, already_accepted=0, cases=0, rejected_before=0, accepted_after=0,
                   still_rejected=0, over_widened=0, skipped_custom=0, unresolved=0, errors=0, missing_input=0, unknown_step=0)
     report = []
+    totals.update(legacy_added=0, legacy_accepted=0, original_entries=0)
     missing = []
     skipped_kinds = {}
     for setdir in sorted(L.levels.iterdir()):
@@ -347,8 +374,10 @@ def main_game(args):
                         lst = table.setdefault(key(n.name), [])
                         if all(x.uid != n.uid for x in lst): lst.append(n)
                     before = {sig(e) for e in listed}
+                    totals['original_entries'] += len(listed)
                     widened = widen(listed, table)
                     after = {sig(e) for e in widened}
+                    totals['legacy_added'] += len(widened) - len(listed)
                     totals['max_list'] = max(totals['max_list'], len(widened))
                     for e in listed:
                         for cv in crate_versions(e, crate_uids, crate_by_key):
@@ -356,7 +385,8 @@ def main_game(args):
                             if s in before:  # the author also listed the crates' version
                                 totals['already_accepted'] += 1; continue
                             totals['cases'] += 1; totals['rejected_before'] += 1
-                            ok = s in after
+                            totals['legacy_accepted'] += int(s in after)
+                            ok = any(accepts(candidate, cv) for candidate in listed)
                             totals['accepted_after' if ok else 'still_rejected'] += 1
                             if not ok:
                                 rows.append(f"{u['obj']}: crate version of {e.name} still rejected "
@@ -373,9 +403,9 @@ def main_game(args):
                         if own is None: totals['unknown_step'] += 1; continue
                         if e.step != own: continue
                         for x in e.children:
-                            if x is None or sig(x) in after: continue
+                            if x is None or sig(x) in before or any(accepts(y, x) for y in listed): continue
                             # Mixer bowls take raw ingredients one by one and mix them in place.
-                            if x.kind == 'M' and all(f'I{l.uid}' in after for l in leaves(x)): continue
+                            if x.kind == 'M' and all(any(accepts(y, l) for y in listed) for l in leaves(x)): continue
                             if not all(key(l.name) in crate_by_key for l in leaves(x)): continue  # not makeable here
                             totals['missing_input'] += 1
                             missing.append(f"{scene.name} / {u['obj']}: lists {e.name} but not its input "
@@ -383,7 +413,7 @@ def main_game(args):
                                            + (' [mixed cooking steps in list]' if len(steps) > 1 else ''))
                     listed_keys = {key(l.name) for e in listed for l in leaves(e)}
                     for c in crates:
-                        if key(c.name) not in listed_keys and f'I{c.uid}' in after and f'I{c.uid}' not in before:
+                        if key(c.name) not in listed_keys and f'I{c.uid}' not in before and any(accepts(y, c) for y in listed):
                             totals['over_widened'] += 1
                             rows.append(f"{u['obj']}: unrelated {c.name} became accepted")
                 if rows: report.append({'set': setdir.name, 'scene': scene.name, 'problems': rows})

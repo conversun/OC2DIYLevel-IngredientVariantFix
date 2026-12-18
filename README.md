@@ -2,6 +2,20 @@
 
 《胡闹厨房 2》[OC2DIYLevel](https://github.com/gua248/Overcooked2-LevelEditor) 自制关卡的 BepInEx 5 插件，处理原版和 DLC 的同名食材因编号不同而无法入锅、加料、烹饪、装盘或交单的问题。
 
+## v0.5.0-beta.1 测试版
+
+本分支把锅具和搅拌碗改为按需匹配，沿用 v0.4.0 的普通交单逻辑。对实际遇到的食材按关卡缓存名称和 DLC 前缀，不再预先扩充允许列表、克隆组合菜或枚举最多 64 种组合。只在指定检查期间兼容不同版本的同名食材，普通关卡和其他比较保持原行为。
+
+新版规则更严格。只忽略大小写和不同的 `DLC数字_` 前缀，不合并仅有复数、空格、内部下划线或 `SO` 后缀差异的名称。此前靠宽松名称规则匹配的第三方地图需要实测。
+
+进入自制关卡后，房主首次生成普通订单时会扫描场上可见食材箱和后续加工形态。每种订单首次出现时检查其必需原料，日志位于 `BepInEx/LogOutput.log`，搜索 `[crate audit]`。
+
+- `Milk <- DLC11_Milk` 表示配方和食材箱用的是不同版本。
+- `source unknown` 表示未在当前快照找到来源。酱料机、动态刷出的食材、可选配料和地图脚本都可能影响结果，不能据此认定关卡无法通关。
+- 检查只记录提示，不修改订单或补发食材。可在配置文件 `[Diagnostics]` 下设置 `CheckSources = false` 关闭提示，保留修复功能。
+
+测试版需从本分支构建。退出游戏后只保留一个同名插件，回退时换回 v0.4.0 的 DLL。详见[对照测试和实机验证清单](tests/README.md)。
+
 ## 问题原因
 
 游戏里很多食材有原版和 DLC 两份资源，例如 `Egg` / `DLC13_Egg`、`Orange` / `DLC04_Orange`、`MixedFlourEggChocolate` / `DLC13_MixedFlourEggChocolate`。它们外观相同，但 ID 不同，游戏按 ID 判断能否放入。
@@ -12,12 +26,12 @@
 
 ## 插件做了什么
 
-第一次往某件厨具放东西前，把它允许列表里每一项的**同名其它版本**也加进去。搅拌好、煮好的组合食材按成分替换版本，各成分可以来自不同版本（如原版鸡蛋 + DLC 牛奶）。
+锅具查找食材模型失败后，再按同名食材重试查询。搅拌碗在原有允许列表检查期间使用相同的版本规则。组合菜依然逐项检查各成分，允许不同版本混用，例如原版鸡蛋和 DLC 牛奶。
 
 - 不改地图文件，地图更新后依然有效。
 - 不放宽作者的限制：列表里没有的食材，仍然放不进去。
 - 插件只在自制关卡生效。
-- 每件被补充的厨具会在 `BepInEx/LogOutput.log` 记一行 `+N variant(s)`，方便核对。
+- 可在 `BepInEx/LogOutput.log` 搜索 `mixer accepted` 和 `mixer rejected` 查看搅拌碗匹配记录。
 
 ### v0.4.0 普通订单交付
 
@@ -25,7 +39,7 @@
 
 游戏先在全部当前订单中按原规则查找。只有一次都没匹配到，插件才允许跨版本同名食材匹配，再调用一次游戏的订单查询。游戏仍负责检查餐具、配方结构和加工状态，并返回订单 ID 和剩余时间比例。插件不会再次提交菜品、移除订单或发放分数。
 
-在 `BepInEx/LogOutput.log` 中搜索 `delivery lookup recovered` 可查看重试成功时的关卡和查询中遇到的食材版本。相同记录每个场景只打印一次，配方检查日志每个场景最多 32 条。若没有日志，请先确认 `OC2DIYLevel Ingredient Variant Fix 0.4.0 loaded` 和配置中的 `Enabled = true`。
+在 `BepInEx/LogOutput.log` 中搜索 `delivery lookup recovered` 可查看重试成功时的关卡和查询中遇到的食材版本。相同记录每个场景只打印一次，匹配日志每个场景最多 32 条。若没有日志，请先确认 `OC2DIYLevel Ingredient Variant Fix 0.5.0-beta.1 loaded` 和配置中的 `Enabled = true`。
 
 **适用范围**为使用普通订单队列的自制关卡。部落模式独立的喂食判定、托盘分格、缺失的地图资源和未列入允许列表的原料不在本次修复范围内。详见[测试结果及实机复现步骤](tests/README.md)。
 
@@ -35,7 +49,7 @@
 
 装盘、烹饪台验证配方、查找食材模型时，先尝试原有判定。失败后只重试查询，不重复转移食物。新检查只对食材节点忽略 `DLC数字_` 前缀和大小写，保留烹饪阶段、器皿和配方结构。不会给缺少原料的地图自动添加原料，也不改交单计分逻辑。
 
-在 `BepInEx/LogOutput.log` 搜索 `plate lookup recovered`、`topping check` 或 `cooking recipe recovered` 可查看命中记录。定位问题时请提供关卡、食材、制作步骤和房主或客机身份。
+在 `BepInEx/LogOutput.log` 搜索 `plate lookup recovered`、`topping accepted`、`topping rejected` 或 `cooking recipe recovered` 可查看命中记录。定位问题时请提供关卡、食材、制作步骤和房主或客机身份。
 
 ## 安装
 
@@ -80,6 +94,8 @@ python tools/scan2.py "D:\Steam\steamapps\common\Overcooked! 2" report.json
 ```
 
 ## English
+
+This branch builds v0.5.0-beta.1. Utensils compare ingredients on demand without cloning recipes. Only different DLC prefixes and case are ignored. The optional `[Diagnostics] CheckSources` audit checks required ingredients against a snapshot of active pickup crates when standard orders appear. Unknown sources may be scripted or dynamic. See `tests/README.md` for limitations.
 
 Version 0.4.0 retries a failed standard order lookup with same-named DLC ingredients. Exact matches take priority across the queue. The game selects the order and computes the time remaining. The plugin never repeats delivery or awards points. Horde feeding, tray slot selection and missing map assets are outside this fix. Offline tests passed. In-game and multiplayer behavior remain unverified.
 

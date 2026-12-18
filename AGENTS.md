@@ -11,14 +11,13 @@ BepInEx 5 / Harmony plugin (C#) for Overcooked! 2 DIY levels, plus Python tools 
 
 ## Logic that exists twice — keep in sync
 - `src/VariantNaming.cs` (`Key`/`Family`) ↔ `tools/simulate.py` (`key`/`family`). `tests/name_cases.txt` (`name|key|family`, empty family = base game) is checked against both; add cases there when changing name rules.
-- `src/VariantFixer.cs` `Variants` / `Options` / `Rebuild` / `Signature` ↔ `simulate.py` `variants` / `options` / `rebuild` / `sig`. A C# behaviour change without the matching Python change makes the simulation meaningless.
+- `src/FoodNames.cs` is the runtime rule. Keep `simulate.py` `equivalent` in sync. `VariantNaming` and the Python expansion functions preserve the v0.4 comparison baseline.
 - `VariantNaming.cs` must stay free of Unity/BepInEx types; the test exe compiles it alone with `tests/NamingTests.cs`.
 
 ## Plugin invariants
-- The utensil logic only widens an allowed list and never decides `AllowItemPlacement` itself. The simulation fails on any "over_widened" case.
+- Never mutate utensil lists or clone recipes. Cooker queries use model fallback and mixer checks scope leaf matching around DIYLevel's prefix.
 - `AssemblyChecks` scopes ingredient leaf comparisons to DIY topping checks and failed plating, cooking, model and standard order lookups. Retry only the read-only `FindBestOrderForRecipe` after an exact miss across the queue. Never retry the delivery handler. Keep `FoodNames` stricter than the utensil name key. Exercise these paths in `tests/AssemblyChecksTests.cs` using HarmonyX. The Python utensil simulation does not run these checks.
-- Active only in DIY levels: reads `OC2DIYLevel.PseudoPrefabManager.isInCustomLevel` via reflection (soft dependency, GUID `dev.gua.overcooked.diylevel`). Only touches lookups named `Lookup_*` (lists OC2DIYLevel builds from level data).
-- Prefixes run with `Priority.First` + `HarmonyBefore(DIYLevel)`; each container is processed once per scene (`VariantFixer.Reset` on scene change destroys clones). Exceptions are caught and logged once via `VariantFixer.Fail`, keeping vanilla behaviour.
+- Active only in DIY levels via `OC2DIYLevel.PseudoPrefabManager.isInCustomLevel`. Clear identities and source diagnostics on scene change. Source checks are advisory only.
 
 ## Releases
 - Update `Plugin.VERSION` in `src/Plugin.cs` and all three version attributes in `src/Properties/AssemblyInfo.cs`.

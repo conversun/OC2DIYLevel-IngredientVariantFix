@@ -5,8 +5,17 @@ using OC2DIYLevelIngredientVariantFix;
 
 // Run production patches against stand-ins with the game's HarmonyX, outside Unity.
 namespace OC2DIYLevelIngredientVariantFix {
-    static class Plugin { public static readonly Log Log = new Log(); }
-    class Log { public void LogInfo(string s){Console.WriteLine(s);} }
+    static class Plugin {
+        public const string DIYLevelGUID = "fixture.diy";
+        public static readonly Log Log = new Log();
+        public static readonly Toggle CheckSources = new Toggle();
+    }
+    class Toggle { public bool Value = true; }
+    class Log {
+        public readonly System.Collections.Generic.List<string> lines = new System.Collections.Generic.List<string>();
+        public void LogInfo(string s){lines.Add(s); Console.WriteLine(s);}
+        public void LogWarning(string s){throw new Exception(s);}
+    }
     static class VariantFixer {
         public static bool enabled = true, diy;
         public static bool Active(){return enabled && diy;}
@@ -17,7 +26,28 @@ namespace OC2DIYLevelIngredientVariantFix {
         }
     }
 }
-namespace UnityEngine { public class GameObject {} }
+namespace UnityEngine {
+    public class Object {
+        public static PickupItemSpawner[] crates;
+        public static int scans;
+        public static T[] FindObjectsOfType<T>() { scans++; return (T[])(object)crates; }
+    }
+    public class GameObject {
+        public IngredientPropertiesComponent item;
+        public WorkableItem work;
+        public T GetComponent<T>() where T:class { return item as T ?? work as T; }
+    }
+}
+public class PickupItemSpawner { public UnityEngine.GameObject m_itemPrefab; }
+public class WorkableItem { public UnityEngine.GameObject m_nextPrefab; }
+public class IngredientPropertiesComponent {
+    private IngredientOrderNode m_ingredientOrderNode;
+    public IngredientPropertiesComponent(IngredientOrderNode node){m_ingredientOrderNode=node;}
+    public IngredientOrderNode Node { get { return m_ingredientOrderNode; } }
+}
+public class RecipeList { public class Entry { public OrderDefinitionNode m_order; } }
+public class OrderDefinitionNode { public string name; }
+public class CompositeOrderNode : OrderDefinitionNode { public OrderDefinitionNode[] m_composition; }
 namespace UnityEngine.SceneManagement {
     public class SceneManager { public static SceneManager GetActiveScene(){return new SceneManager();} public string name="fixture"; }
 }
@@ -39,7 +69,22 @@ public class Dish : AssembledDefinitionNode {
         return true;
     }
 }
-public class IngredientOrderNode { public string name; public int m_uID; }
+public class IngredientOrderNode : OrderDefinitionNode { public int m_uID; }
+public class MixableContainer {
+    public AssembledDefinitionNode allowed;
+    public int calls;
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public bool AllowItemPlacement(AssembledDefinitionNode item) { calls++; return allowed.Match(item); }
+}
+[HarmonyPatch(typeof(MixableContainer),"AllowItemPlacement")]
+class OtherMixerPatch {
+    [HarmonyPrefix]
+    static bool Check(MixableContainer __instance,AssembledDefinitionNode __0,ref bool __result) {
+        if (__0==null) throw new InvalidOperationException();
+        __result=__instance.allowed.Match(__0);
+        return false;
+    }
+}
 public class IngredientAssembledNode : AssembledDefinitionNode {
     public IngredientOrderNode m_ingriedientOrderNode;
     public IngredientAssembledNode(string s,int uid){m_ingriedientOrderNode=new IngredientOrderNode{name=s,m_uID=uid};}
@@ -51,7 +96,7 @@ public class IngredientAssembledNode : AssembledDefinitionNode {
     public override bool Match(AssembledDefinitionNode n){return IsMatch(n);}
 }
 public static class GameUtils {
-    public static IngredientAssembledNode expected=new IngredientAssembledNode("Cheese",18636);
+    public static AssembledDefinitionNode expected=new IngredientAssembledNode("Cheese",18636);
     public static int calls;
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool IsValidRecipe(AssembledDefinitionNode node){
@@ -70,6 +115,8 @@ namespace OrderController {
     }
 }
 public abstract class ServerOrderControllerBase {
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public RecipeList.Entry AddNewOrder(RecipeList.Entry entry){return entry;}
     public AssembledDefinitionNode[] orders;
     public PlatingStepData plate;
     public int calls;
@@ -112,7 +159,7 @@ public class OrderToPrefabLookup {
 }
 public class CompositeAssembledNode {
     public bool full,blocked;
-    public IngredientAssembledNode existing;
+    public AssembledDefinitionNode existing;
     [MethodImpl(MethodImplOptions.NoInlining)]
     public bool CanAddOrderNode(AssembledDefinitionNode n,bool raw){
         if(n==null)throw new ArgumentException();
@@ -178,8 +225,90 @@ class Check {
         Assert(!round.FindBestOrderForRecipe(new Dish("baked",actual),mug,out id,out time),"delivery disabled");
         VariantFixer.enabled=true;
     }
+#if !BENCHMARK
+    static void MixerTests(){
+        var egg=new IngredientAssembledNode("Egg",1);
+        var other=new IngredientAssembledNode("DLC13_Egg",2);
+        var mixer=new MixableContainer{allowed=egg};
+        Assert(mixer.AllowItemPlacement(other),"base mixer");
+        new Harmony(Plugin.DIYLevelGUID).PatchAll(typeof(OtherMixerPatch));
+        mixer.calls=0;
+        Assert(mixer.AllowItemPlacement(other) && mixer.calls==0,"DIY prefix can skip game");
+        Assert(!mixer.AllowItemPlacement(new IngredientAssembledNode("DLC13_CookedEgg",3)),"processed form");
+        VariantFixer.diy=false;
+        Assert(!mixer.AllowItemPlacement(other),"normal mixer");
+        VariantFixer.diy=true;
+        try { mixer.AllowItemPlacement(null); throw new Exception("swallowed"); }
+        catch(InvalidOperationException){}
+        Assert(!egg.Match(other),"mixer exception cleanup");
+        var required=new AssembledDefinitionNode[8];
+        var actual=new AssembledDefinitionNode[8];
+        for(int i=0;i<8;i++){
+            required[i]=new IngredientAssembledNode("Item"+i,i+1);
+            actual[i]=new IngredientAssembledNode((i%2==0?"DLC05_":"DLC13_")+"Item"+i,i+10);
+        }
+        mixer.allowed=new Dish("mixed",required);
+        Assert(mixer.AllowItemPlacement(new Dish("mixed",actual)),"mixed families beyond 64 combinations");
+        Assert(!mixer.AllowItemPlacement(new Dish("raw",actual)),"mixing stage");
+        Assert(!mixer.allowed.Match(new Dish("mixed",actual)),"no matching outside checks");
+        var round=new Round {plate=new PlatingStepData()};
+        var mixture=new Dish("mixed",actual);
+        GameUtils.expected=mixer.allowed;
+        var pot=new OrderToPrefabLookup();
+        Assert(pot.GetPrefabForNode(mixture)!=null,"mixed batter into pan");
+        Assert(pot.GetPrefabForNode(new Dish("raw",actual))==null,"do not skip mixing");
+        GameUtils.expected=new Dish("fried",mixer.allowed);
+        var cooked=new Dish("fried",mixture);
+        Assert(GameUtils.IsValidRecipe(cooked),"cook same mixture");
+        Assert(GameUtils.GetOrderPlatingPrefab(cooked,round.plate)!=null,"plate same mixture");
+        Assert(GameUtils.GetOrderPlatingPrefab(mixture,round.plate)==null,"reject uncooked batter");
+        round.orders=new[]{GameUtils.expected};
+        Assert(round.Deliver(cooked) && round.deliveries==1,"same mixture delivered once");
+        Assert(!round.Deliver(mixture) && round.deliveries==1,"raw mixture not delivered");
+        Assert(!GameUtils.expected.Match(cooked),"no scope after full flow");
+        Assert(!FoodNames.Equivalent("DLC03_Egg","EggSO") && !FoodNames.Equivalent("DLC03_Egg","Eggs") &&
+               !FoodNames.Equivalent("DLC03_","") && !FoodNames.Equivalent(null,"Egg"),"no fuzzy aliases");
+        var renamed=new IngredientOrderNode{name="DLC05_Egg",m_uID=5};
+        Assert(AssemblyChecks.Identity(renamed).Food=="Egg","cached identity");
+        renamed.name="DLC05_Flour";
+        AssemblyChecks.Reset();
+        Assert(AssemblyChecks.Identity(renamed).Food=="Flour","identity reset");
+    }
+    static void AuditTests(){
+        var round=new Round();
+        var egg=new IngredientOrderNode{name="Egg",m_uID=1};
+        var item=new IngredientOrderNode{name="DLC05_Egg",m_uID=2};
+        var absent=new IngredientOrderNode{name="Orange",m_uID=3};
+        var recipe=new RecipeList.Entry{m_order=new CompositeOrderNode{name="Custard",
+            m_composition=new OrderDefinitionNode[]{egg,absent}}};
+        var prep=new UnityEngine.GameObject{item=new IngredientPropertiesComponent(item)};
+        var crate=new UnityEngine.GameObject{work=new WorkableItem{m_nextPrefab=prep}};
+        UnityEngine.Object.crates=new[]{new PickupItemSpawner{m_itemPrefab=crate}};
+        int before=Plugin.Log.lines.Count;
+        Plugin.CheckSources.Value=false;
+        round.AddNewOrder(recipe);
+        Plugin.CheckSources.Value=true;
+        VariantFixer.diy=false;
+        round.AddNewOrder(recipe);
+        Assert(UnityEngine.Object.scans==0,"inactive audit");
+        VariantFixer.diy=true;
+        Assert(round.AddNewOrder(recipe)==recipe,"unchanged order");
+        round.AddNewOrder(recipe);
+        Assert(UnityEngine.Object.scans==1 && Plugin.Log.lines.Count==before+1,"scan and log once");
+        Assert(Plugin.Log.lines[before].Contains("Egg <- DLC05_Egg") &&
+               Plugin.Log.lines[before].Contains("Orange (source unknown)"),"distinguish variant from unknown");
+        SourceCheck.Reset();
+        AssemblyChecks.Reset();
+        UnityEngine.Object.crates=new[]{new PickupItemSpawner{m_itemPrefab=prep},
+            new PickupItemSpawner{m_itemPrefab=new UnityEngine.GameObject{item=new IngredientPropertiesComponent(egg)}}};
+        round.AddNewOrder(new RecipeList.Entry{m_order=egg});
+        Assert(UnityEngine.Object.scans==2 && Plugin.Log.lines.Count==before+1,"scene reset and exact source wins");
+    }
     static void Main(){
-        new Harmony("oc2.variant.tests").PatchAll(typeof(AssemblyChecks));
+        var harmony=new Harmony("oc2.variant.tests");
+        harmony.PatchAll(typeof(AssemblyChecks));
+        harmony.PatchAll(typeof(MixerChecks));
+        harmony.PatchAll(typeof(SourceCheck));
         var c=new CompositeAssembledNode();
         var a=new IngredientAssembledNode("DLC07_Cheese",365536);
         var s=new PlatingStepData();
@@ -218,6 +347,9 @@ class Check {
         Assert(!FoodNames.Equivalent("Egg","Egg") && !FoodNames.Equivalent("DLC13_Egg","DLC13_Egg") &&
                !FoodNames.Equivalent("DLC13_Egg","CookedEgg") && FoodNames.Equivalent("DLC13_Egg","DLC05_Egg"),"strict aliases");
         DeliveryTests();
+        MixerTests();
+        AuditTests();
         Console.WriteLine("HarmonyX fixture: " + assertions + " assertions passed");
     }
+#endif
 }

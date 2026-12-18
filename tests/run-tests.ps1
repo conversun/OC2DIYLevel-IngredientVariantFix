@@ -17,7 +17,7 @@ $failed = @()
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $csc)) { $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
 $exe = Join-Path $obj 'NamingTests.exe'
-& $csc /nologo /target:exe "/out:$exe" (Join-Path $root 'src\VariantNaming.cs') (Join-Path $root 'tests\NamingTests.cs')
+& $csc /nologo /target:exe "/out:$exe" (Join-Path $root 'src\VariantNaming.cs') (Join-Path $root 'src\FoodNames.cs') (Join-Path $root 'tests\NamingTests.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Failed to compile tests' }
 & $exe $cases; if ($LASTEXITCODE -ne 0) { $failed += 'C# naming' }
 
@@ -32,7 +32,7 @@ if ($GameDir) {
     $checks = Join-Path $obj 'AssemblyChecksTests.exe'
     & $csc /nologo /target:exe /platform:x86 "/out:$checks" "/reference:$core\0Harmony.dll" `
         (Join-Path $root 'src\AssemblyChecks.cs') (Join-Path $root 'src\FoodNames.cs') `
-        (Join-Path $root 'tests\AssemblyChecksTests.cs')
+        (Join-Path $root 'src\SourceCheck.cs') (Join-Path $root 'tests\AssemblyChecksTests.cs')
     if ($LASTEXITCODE) { throw 'Failed to compile assembly checks' }
     & $checks
     if ($LASTEXITCODE) { $failed += 'assembly checks' }

@@ -1,0 +1,15 @@
+# name|alternative|same food across families
+Cheese|DLC07_Cheese|1
+DLC13_Egg|DLC05_Egg|1
+Milk|dlc11_milk|1
+DLC11_Mustard|Mustard|1
+Chicken|DLC08_Chicken|1
+Egg|Egg|0
+DLC13_Egg|dlc13_EGG|0
+DLC05_Egg|Eggs|0
+DLC05_Egg|EggSO|0
+DLC05_Egg|CookedEgg|0
+Cheese_Raw|DLC07_CheeseRaw|0
+Meat|DLC_Meat|0
+|DLC01_|0
+Chicken|DLC08_NuggetChicken|0
