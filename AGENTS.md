@@ -15,7 +15,8 @@ BepInEx 5 / Harmony plugin (C#) for Overcooked! 2 DIY levels, plus Python tools 
 - `VariantNaming.cs` must stay free of Unity/BepInEx types; the test exe compiles it alone with `tests/NamingTests.cs`.
 
 ## Plugin invariants
-- Only widens a utensil's allowed list; never decides `AllowItemPlacement` itself and never accepts food that isn't on the list in some variant. The simulation fails on any "over_widened" case.
+- The utensil logic only widens an allowed list and never decides `AllowItemPlacement` itself. The simulation fails on any "over_widened" case.
+- `AssemblyChecks` scopes ingredient leaf comparisons to DIY topping checks and failed plating, cooking and model lookups. Keep `FoodNames` stricter than the utensil name key. Exercise these paths in `tests/AssemblyChecksTests.cs` using the game's HarmonyX. The Python utensil simulation does not run these checks.
 - Active only in DIY levels: reads `OC2DIYLevel.PseudoPrefabManager.isInCustomLevel` via reflection (soft dependency, GUID `dev.gua.overcooked.diylevel`). Only touches lookups named `Lookup_*` (lists OC2DIYLevel builds from level data).
 - Prefixes run with `Priority.First` + `HarmonyBefore(DIYLevel)`; each container is processed once per scene (`VariantFixer.Reset` on scene change destroys clones). Exceptions are caught and logged once via `VariantFixer.Fail`, keeping vanilla behaviour.
 

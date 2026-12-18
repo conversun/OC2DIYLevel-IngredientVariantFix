@@ -27,6 +27,15 @@ if ($LASTEXITCODE -ne 0) { $failed += 'Python naming' }
 if ($GameDir) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'build.ps1') -GameDir $GameDir
     if ($LASTEXITCODE -ne 0) { $failed += 'build' }
+    $core = Join-Path $GameDir 'BepInEx\core'
+    Copy-Item -Path "$core\*.dll" -Destination $obj -Force
+    $checks = Join-Path $obj 'AssemblyChecksTests.exe'
+    & $csc /nologo /target:exe /platform:x86 "/out:$checks" "/reference:$core\0Harmony.dll" `
+        (Join-Path $root 'src\AssemblyChecks.cs') (Join-Path $root 'src\FoodNames.cs') `
+        (Join-Path $root 'tests\AssemblyChecksTests.cs')
+    if ($LASTEXITCODE) { throw 'Failed to compile assembly checks' }
+    & $checks
+    if ($LASTEXITCODE) { $failed += 'assembly checks' }
     $simArgs = @('-X', 'utf8', (Join-Path $root 'tools\simulate.py'), '--game', $GameDir, '--out', (Join-Path $obj 'simulate-report.json'))
     if ($Only) { $simArgs += @('--only', $Only) }
     & $Python @simArgs
