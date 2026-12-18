@@ -1,6 +1,6 @@
 # OC2DIYLevel Ingredient Variant Fix · 自制图食材版本修复
 
-《胡闹厨房 2》[OC2DIYLevel](https://github.com/gua248/Overcooked2-LevelEditor) 自制关卡的 BepInEx 5 插件，处理原版和 DLC 的同名食材因编号不同而无法入锅、加料、烹饪或装盘的问题。
+《胡闹厨房 2》[OC2DIYLevel](https://github.com/gua248/Overcooked2-LevelEditor) 自制关卡的 BepInEx 5 插件，处理原版和 DLC 的同名食材因编号不同而无法入锅、加料、烹饪、装盘或交单的问题。
 
 ## 问题原因
 
@@ -19,7 +19,17 @@
 - 插件只在自制关卡生效。
 - 每件被补充的厨具会在 `BepInEx/LogOutput.log` 记一行 `+N variant(s)`，方便核对。
 
-### v0.3.0 新增的配方检查
+### v0.4.0 普通订单交付
+
+有些菜可以装盘，送到出餐口时仍然匹配不到订单。例如 `s_level_3` 的热巧克力配方使用 `Milk`，食材箱提供 `DLC11_Milk`。
+
+游戏先在全部当前订单中按原规则查找。只有一次都没匹配到，插件才允许跨版本同名食材匹配，再调用一次游戏的订单查询。游戏仍负责检查餐具、配方结构和加工状态，并返回订单 ID 和剩余时间比例。插件不会再次提交菜品、移除订单或发放分数。
+
+在 `BepInEx/LogOutput.log` 中搜索 `delivery lookup recovered` 可查看重试成功时的关卡和查询中遇到的食材版本。相同记录每个场景只打印一次，配方检查日志每个场景最多 32 条。若没有日志，请先确认 `OC2DIYLevel Ingredient Variant Fix 0.4.0 loaded` 和配置中的 `Enabled = true`。
+
+**适用范围**为使用普通订单队列的自制关卡。部落模式独立的喂食判定、托盘分格、缺失的地图资源和未列入允许列表的原料不在本次修复范围内。详见[测试结果及实机复现步骤](tests/README.md)。
+
+### v0.3.0 配方检查
 
 例如，`xqy_level_5` 和 `s_young_11` 的披萨可选配料表写的是 `Chicken`，食材箱提供的是 `DLC08_Chicken`。现在直接加料、容器间转移配料时都会识别这两种鸡肉。游戏仍会检查重复配料、数量上限和禁配组合。
 
@@ -59,7 +69,7 @@ powershell -ExecutionPolicy Bypass -File .\tests\run-tests.ps1 -GameDir "D:\Stea
 
 离线模拟（`tools/simulate.py`）是插件逻辑的 Python 移植，只读关卡文件、不运行游戏。对每件设置了允许列表的厨具，它用本关食材箱的食材做出列表里的每样东西，检查插件前被拒收的现在能放入，且没有放宽到无关食材。自定义菜谱一并模拟，汉堡、披萨、拼盘、三明治类可选配料菜谱除外。
 
-传入 `-GameDir` 时还会用游戏附带的 HarmonyX 在模拟对象上运行 `tests/AssemblyChecksTests.cs`，检查装盘、直接加料、倒料、烹饪验证、模型查找、禁配和异常后的状态恢复。这些测试无法验证实际游玩、联机同步或其他 MOD 的组合效果。
+传入 `-GameDir` 时还会用本机 BepInEx 的 HarmonyX 在模拟对象上运行 `tests/AssemblyChecksTests.cs`，检查装盘、直接加料、倒料、烹饪验证、模型查找、禁配、交单和异常后的状态恢复。这些测试无法验证实际游玩、联机同步或其他 MOD 的组合效果。
 
 ## 关卡扫描工具
 
@@ -71,7 +81,9 @@ python tools/scan2.py "D:\Steam\steamapps\common\Overcooked! 2" report.json
 
 ## English
 
-Version 0.3.0 also handles same-named DLC ingredients during plating, direct and transferred toppings, cooking recipe checks and model lookups. It keeps the game's quantity and exclusion checks. Remove the standalone test plugin `DiyAssemblyFix.dll` before upgrading. Use the same version on all peers.
+Version 0.4.0 retries a failed standard order lookup with same-named DLC ingredients. Exact matches take priority across the queue. The game selects the order and computes the time remaining. The plugin never repeats delivery or awards points. Horde feeding, tray slot selection and missing map assets are outside this fix. Offline tests passed. In-game and multiplayer behavior remain unverified.
+
+Version 0.3.0 added plating, direct and transferred toppings, cooking checks and model lookups. Remove the standalone test plugin `DiyAssemblyFix.dll` before upgrading. Use the same version on all peers.
 
 A BepInEx 5 plugin for Overcooked! 2 DIY levels. Many ingredients exist as both a base-game and a DLC asset with different uIDs. When a level author restricts a pan/pot/mixer to one variant while the level's crates hand out the other, that utensil rejects the food. In DIY levels only, this plugin adds the same-named variants of every entry already on a utensil's allowed list (composite batters/cooked items also accept ingredients from mixed versions). It never accepts food that isn't on the list in some variant.
 

@@ -16,10 +16,10 @@ BepInEx 5 / Harmony plugin (C#) for Overcooked! 2 DIY levels, plus Python tools 
 
 ## Plugin invariants
 - The utensil logic only widens an allowed list and never decides `AllowItemPlacement` itself. The simulation fails on any "over_widened" case.
-- `AssemblyChecks` scopes ingredient leaf comparisons to DIY topping checks and failed plating, cooking and model lookups. Keep `FoodNames` stricter than the utensil name key. Exercise these paths in `tests/AssemblyChecksTests.cs` using the game's HarmonyX. The Python utensil simulation does not run these checks.
+- `AssemblyChecks` scopes ingredient leaf comparisons to DIY topping checks and failed plating, cooking, model and standard order lookups. Retry only the read-only `FindBestOrderForRecipe` after an exact miss across the queue. Never retry the delivery handler. Keep `FoodNames` stricter than the utensil name key. Exercise these paths in `tests/AssemblyChecksTests.cs` using HarmonyX. The Python utensil simulation does not run these checks.
 - Active only in DIY levels: reads `OC2DIYLevel.PseudoPrefabManager.isInCustomLevel` via reflection (soft dependency, GUID `dev.gua.overcooked.diylevel`). Only touches lookups named `Lookup_*` (lists OC2DIYLevel builds from level data).
 - Prefixes run with `Priority.First` + `HarmonyBefore(DIYLevel)`; each container is processed once per scene (`VariantFixer.Reset` on scene change destroys clones). Exceptions are caught and logged once via `VariantFixer.Fail`, keeping vanilla behaviour.
 
 ## Releases
-- Version lives in three places: `Plugin.VERSION` in `src/Plugin.cs` and the three version attributes in `src/Properties/AssemblyInfo.cs`.
+- Update `Plugin.VERSION` in `src/Plugin.cs` and all three version attributes in `src/Properties/AssemblyInfo.cs`.
 - OC2 MOD Manager installs the GitHub release asset named exactly `OC2DIYLevel-IngredientVariantFix.dll`, matched by plugin GUID `oc2.diylevel.ingredientvariantfix`. Users get it from the upstream entry `mods/mods-conversun.toml` in `CH3NGYZ/Overcooked-2-MOD-Manager-Repos`; local `oc2modmanager.toml` is only a custom-source copy. Renaming the DLL, GUID or repo needs an upstream PR.

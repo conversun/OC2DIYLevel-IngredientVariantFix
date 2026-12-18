@@ -21,10 +21,10 @@ name_i18n.en = "OC2DIYLevel Ingredient Variant Fix"
 group_i18n.zh-CN = "自制地图"
 group_i18n.en = "DIY Levels"
 note_i18n.zh-CN = """
-修复自制关卡因原版与 DLC 同名食材编号不同而无法入锅、搅拌、加料、烹饪或装盘的问题。保留数量和禁配限制，不改地图文件。联机请所有玩家安装相同版本。
+修复自制关卡因原版与 DLC 同名食材编号不同而无法入锅、搅拌、加料、烹饪、装盘或交付普通订单的问题。精确匹配优先，保留数量和禁配限制。联机请所有玩家安装相同版本。
 """
 note_i18n.en = """
-Matches same-named base-game and DLC ingredients in DIY utensils, toppings, cooking and plating. Map files are untouched. All players should install the same version for online play.
+Matches same-named base-game and DLC ingredients in DIY utensils, toppings, cooking, plating and standard order delivery. Exact orders take priority. All players should install the same version for online play.
 """
 
 [[repositories.asset_rules]]

@@ -112,6 +112,33 @@ namespace OC2DIYLevelIngredientVariantFix
             finally { comparing = false; matched = null; }
         }
 
+        // Retry only the read-only search, never OnFoodDelivered. An exact match
+        // anywhere in the queue must win before we try any other ingredient ID.
+        [HarmonyPatch(typeof(ServerOrderControllerBase), "FindBestOrderForRecipe")]
+        [HarmonyPostfix, HarmonyPriority(Priority.Last)]
+        private static void DeliveryLookup(ServerOrderControllerBase __instance,
+            AssembledDefinitionNode __0, PlatingStepData __1, ref OrderController.OrderID __2,
+            ref float __3, ref bool __result)
+        {
+            if (comparing || __result || __0 == null || __1 == null) return;
+            try
+            {
+                if (!VariantFixer.Active()) return;
+                comparing = true;
+                OrderController.OrderID id;
+                float remaining;
+                if (!__instance.FindBestOrderForRecipe(__0, __1, out id, out remaining) || matched == null)
+                    return;
+                // An exception in another lookup patch must not publish partial outputs.
+                Report("delivery lookup recovered: " + matched);
+                __2 = id;
+                __3 = remaining;
+                __result = true;
+            }
+            catch (Exception e) { VariantFixer.Fail(e); }
+            finally { comparing = false; matched = null; }
+        }
+
         // Both direct placement and transfers (raw=false) call CanAddOrderNode.
         // Scope the entire check so duplicate limits and forbidden combinations
         // use the same equivalence as the permitted-ingredient list.
