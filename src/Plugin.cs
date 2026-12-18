@@ -45,7 +45,7 @@ namespace OC2DIYLevelIngredientVariantFix
                 Log.LogWarning("Remove DiyAssemblyFix.dll and restart to enable this plugin.");
                 return;
             }
-            Log.LogInfo(NAME + " " + VERSION + "-beta.1 loaded");
+            Log.LogInfo(NAME + " " + VERSION + " loaded");
         }
     }
 }

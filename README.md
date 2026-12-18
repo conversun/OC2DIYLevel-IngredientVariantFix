@@ -2,7 +2,7 @@
 
 《胡闹厨房 2》[OC2DIYLevel](https://github.com/gua248/Overcooked2-LevelEditor) 自制关卡的 BepInEx 5 插件，处理原版和 DLC 的同名食材因编号不同而无法入锅、加料、烹饪、装盘或交单的问题。
 
-## v0.5.0-beta.1 测试版
+## v0.5.0 按需匹配和食材来源检查
 
 本分支把锅具和搅拌碗改为按需匹配，沿用 v0.4.0 的普通交单逻辑。对实际遇到的食材按关卡缓存名称和 DLC 前缀，不再预先扩充允许列表、克隆组合菜或枚举最多 64 种组合。只在指定检查期间兼容不同版本的同名食材，普通关卡和其他比较保持原行为。
 
@@ -14,7 +14,7 @@
 - `source unknown` 表示未在当前快照找到来源。酱料机、动态刷出的食材、可选配料和地图脚本都可能影响结果，不能据此认定关卡无法通关。
 - 检查只记录提示，不修改订单或补发食材。可在配置文件 `[Diagnostics]` 下设置 `CheckSources = false` 关闭提示，保留修复功能。
 
-测试版需从本分支构建。退出游戏后只保留一个同名插件，回退时换回 v0.4.0 的 DLL。详见[对照测试和实机验证清单](tests/README.md)。
+退出游戏后用 [v0.5.0 发布附件](../../releases/tag/v0.5.0) 替换同名 DLL，回退时换回 v0.4.0 的 DLL。详见[对照测试和实机验证清单](tests/README.md)。
 
 ## 问题原因
 
@@ -39,7 +39,7 @@
 
 游戏先在全部当前订单中按原规则查找。只有一次都没匹配到，插件才允许跨版本同名食材匹配，再调用一次游戏的订单查询。游戏仍负责检查餐具、配方结构和加工状态，并返回订单 ID 和剩余时间比例。插件不会再次提交菜品、移除订单或发放分数。
 
-在 `BepInEx/LogOutput.log` 中搜索 `delivery lookup recovered` 可查看重试成功时的关卡和查询中遇到的食材版本。相同记录每个场景只打印一次，匹配日志每个场景最多 32 条。若没有日志，请先确认 `OC2DIYLevel Ingredient Variant Fix 0.5.0-beta.1 loaded` 和配置中的 `Enabled = true`。
+在 `BepInEx/LogOutput.log` 中搜索 `delivery lookup recovered` 可查看重试成功时的关卡和查询中遇到的食材版本。相同记录每个场景只打印一次，匹配日志每个场景最多 32 条。若没有日志，请先确认 `OC2DIYLevel Ingredient Variant Fix 0.5.0 loaded` 和配置中的 `Enabled = true`。
 
 **适用范围**为使用普通订单队列的自制关卡。部落模式独立的喂食判定、托盘分格、缺失的地图资源和未列入允许列表的原料不在本次修复范围内。详见[测试结果及实机复现步骤](tests/README.md)。
 
@@ -95,7 +95,7 @@ python tools/scan2.py "D:\Steam\steamapps\common\Overcooked! 2" report.json
 
 ## English
 
-This branch builds v0.5.0-beta.1. Utensils compare ingredients on demand without cloning recipes. Only different DLC prefixes and case are ignored. The optional `[Diagnostics] CheckSources` audit checks required ingredients against a snapshot of active pickup crates when standard orders appear. Unknown sources may be scripted or dynamic. See `tests/README.md` for limitations.
+Version 0.5.0 compares ingredients on demand without cloning recipes. Only different DLC prefixes and case are ignored. The optional `[Diagnostics] CheckSources` audit checks required ingredients against a snapshot of active pickup crates when standard orders appear. Unknown sources may be scripted or dynamic. See `tests/README.md` for limitations.
 
 Version 0.4.0 retries a failed standard order lookup with same-named DLC ingredients. Exact matches take priority across the queue. The game selects the order and computes the time remaining. The plugin never repeats delivery or awards points. Horde feeding, tray slot selection and missing map assets are outside this fix. Offline tests passed. In-game and multiplayer behavior remain unverified.
 
