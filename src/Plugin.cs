@@ -25,9 +25,9 @@ namespace OC2DIYLevelIngredientVariantFix
             Enabled = Config.Bind("General", "Enabled", true,
                 "自制关卡中，厨具入料、装盘、加料和普通订单交付时兼容原版和 DLC 的同名食材。" +
                 "\nMatch base-game and DLC variants in DIY utensils, plating, toppings and standard order delivery.");
-            CheckSources = Config.Bind("Diagnostics", "CheckSources", true,
-                "首次出现订单时检查可见食材箱，仅供排查。动态生成、酱料机等来源可能未被识别。" +
-                "\nCheck visible crate sources once per recipe. Dynamic sources may be missed.");
+            CheckSources = Config.Bind("Diagnostics", "CheckSources", false,
+                "首次出现订单时检查可见食材箱，仅供排查，默认关闭。动态生成、酱料机等来源可能未被识别。" +
+                "\nCheck visible crate sources once per recipe. Off by default. Dynamic sources may be missed.");
             SceneManager.activeSceneChanged += (from, to) => {
                 SourceCheck.Reset();
                 AssemblyChecks.Reset();

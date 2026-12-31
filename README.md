@@ -8,11 +8,13 @@
 
 新版规则更严格。只忽略大小写和不同的 `DLC数字_` 前缀，不合并仅有复数、空格、内部下划线或 `SO` 后缀差异的名称。此前靠宽松名称规则匹配的第三方地图需要实测。
 
-进入自制关卡后，房主首次生成普通订单时会扫描场上可见食材箱和后续加工形态。每种订单首次出现时检查其必需原料，日志位于 `BepInEx/LogOutput.log`，搜索 `[crate audit]`。
+食材来源检查只供排查。v0.5.0 默认开启，之后的版本默认关闭，需要时在配置文件 `[Diagnostics]` 下设置 `CheckSources = true`。升级不会改动已有配置，不需要检查的话请手动改为 `false`。
+
+开启后，进入自制关卡，房主首次生成普通订单时会扫描场上可见食材箱和后续加工形态。每种订单首次出现时检查其必需原料，日志位于 `BepInEx/LogOutput.log`，搜索 `[crate audit]`。
 
 - `Milk <- DLC11_Milk` 表示配方和食材箱用的是不同版本。
 - `source unknown` 表示未在当前快照找到来源。酱料机、动态刷出的食材、可选配料和地图脚本都可能影响结果，不能据此认定关卡无法通关。
-- 检查只记录提示，不修改订单或补发食材。可在配置文件 `[Diagnostics]` 下设置 `CheckSources = false` 关闭提示，保留修复功能。
+- 检查只记录提示，不修改订单或补发食材。关闭检查不影响修复功能。
 
 退出游戏后用 [v0.5.0 发布附件](../../releases/tag/v0.5.0) 替换同名 DLL，回退时换回 v0.4.0 的 DLL。详见[对照测试和实机验证清单](tests/README.md)。
 
@@ -95,7 +97,7 @@ python tools/scan2.py "D:\Steam\steamapps\common\Overcooked! 2" report.json
 
 ## English
 
-Version 0.5.0 compares ingredients on demand without cloning recipes. Only different DLC prefixes and case are ignored. The optional `[Diagnostics] CheckSources` audit checks required ingredients against a snapshot of active pickup crates when standard orders appear. Unknown sources may be scripted or dynamic. See `tests/README.md` for limitations.
+Version 0.5.0 compares ingredients on demand without cloning recipes. Only different DLC prefixes and case are ignored. The optional `[Diagnostics] CheckSources` audit checks required ingredients against a snapshot of active pickup crates when standard orders appear. Unknown sources may be scripted or dynamic. The audit is on by default in 0.5.0 and off in later builds. Existing config files keep their value. See `tests/README.md` for limitations.
 
 Version 0.4.0 retries a failed standard order lookup with same-named DLC ingredients. Exact matches take priority across the queue. The game selects the order and computes the time remaining. The plugin never repeats delivery or awards points. Horde feeding, tray slot selection and missing map assets are outside this fix. Offline tests passed. In-game and multiplayer behavior remain unverified.
 
